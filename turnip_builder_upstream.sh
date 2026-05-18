@@ -5,6 +5,7 @@ green='\033[0;32m'
 red='\033[0;31m'
 nocolor='\033[0m'
 deps="git meson ninja patchelf unzip curl pip flex bison zip glslang glslangValidator"
+scriptdir="$(cd "$(dirname "$0")" && pwd)"
 workdir="$(pwd)/turnip_workdir"
 magiskdir="$workdir/turnip_module"
 ndkver="android-ndk-r29"
@@ -67,6 +68,10 @@ build_lib_for_android(){
 	#git reset --hard
 	echo "Applying patches... ($2)"
     	wget https://github.com/whitebelyash/mesa-tu8/releases/download/patchset-head-v2/$2
+	if [ -f "$scriptdir/patches/${2%.patch}_fixup.patch" ]; then
+		echo "Applying fixup for $2..."
+		patch $2 < "$scriptdir/patches/${2%.patch}_fixup.patch"
+	fi
 		if ! git apply --check $2; then
 			echo "Failed to apply $2!"
 			exit 1

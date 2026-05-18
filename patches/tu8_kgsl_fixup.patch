@@ -1,0 +1,53 @@
+--- patches/tu8_kgsl_original.patch	2026-05-18 17:43:34.273686903 +0100
++++ patches/tu8_kgsl_fixed.patch	2026-05-18 17:44:29.275586070 +0100
+@@ -56,15 +56,16 @@
+ index 6d1e6ebdbce..0d97d460823 100644
+ --- a/src/freedreno/common/freedreno_dev_info.h
+ +++ b/src/freedreno/common/freedreno_dev_info.h
+-@@ -467,9 +467,10 @@ struct fd_dev_info {
+-        * expected:
+-        */
++@@ -470,8 +470,10 @@ struct fd_dev_info {
+        bool has_salu_int_narrowing_quirk;
+--
++ 
+        /* Whether the device supports the image processing opcode */
+        bool has_image_processing;
+ +      /* If GMEM needs to be disabled for this GPU */
+ +      bool disable_gmem;
++ 
++       /* The amount of valid draw state IDs. */
++       uint32_t max_draw_states;
+     } props;
+  };
+  
+@@ -100,8 +101,7 @@
+ Signed-off-by: whitebelyash <whbexiumwork@gmail.com>
+ ---
+  src/freedreno/vulkan/tu_cmd_buffer.cc | 4 ++--
+- src/freedreno/vulkan/tu_device.cc     | 2 --
+- 2 files changed, 2 insertions(+), 4 deletions(-)
++ 1 file changed, 2 insertions(+), 2 deletions(-)
+ 
+ diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+ index fa24b632ba7..4a3909367ac 100644
+@@ -125,19 +125,6 @@
+        draw_wfm(cmd);
+  
+     tu6_draw_common<CHIP>(cmd, cs, true, 0);
+-diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+-index e68c2157226..9f34e02c933 100644
+---- a/src/freedreno/vulkan/tu_device.cc
+-+++ b/src/freedreno/vulkan/tu_device.cc
+-@@ -2767,8 +2767,6 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+-          &dispatch_table, &tu_device_entrypoints_a7xx, false);
+-       break;
+-    case 8:
+--      /* gen8 TODO: */
+--      tu_env.debug |= TU_DEBUG_FLUSHALL;  /* dEQP-VK.draw.\*from_compute\* */
+-       vk_device_dispatch_table_from_entrypoints(
+-          &dispatch_table, &tu_device_entrypoints_a8xx, false);
+-    }
+ -- 
+ 2.53.0
+ 
