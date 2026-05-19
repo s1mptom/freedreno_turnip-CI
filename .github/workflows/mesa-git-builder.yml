@@ -26,10 +26,16 @@ jobs:
     - name: Execute build script
       run: bash ./turnip_builder_upstream.sh
 
+    - name: Stage artifact files
+      run: |
+        mkdir -p /tmp/artifact
+        cp /tmp/turnip-main/lib/libvulkan_freedreno.so /tmp/artifact/
+        cp /tmp/turnip-main/lib/meta.json /tmp/artifact/
+
     - name: Upload artifact
       uses: actions/upload-artifact@v4
       with:
         name: mesa-turnip-main-V${{ inputs.version }}
-        path: /tmp/mesa-turnip-main-V${{ inputs.version }}.zip
+        path: /tmp/artifact/*
         retention-days: 7
 
