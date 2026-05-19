@@ -26,21 +26,10 @@ jobs:
     - name: Execute build script
       run: bash ./turnip_builder_upstream.sh
 
-    - name: Release "turnip"
-      uses: softprops/action-gh-release@v1
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
       with:
-        body: |
-          Mesa Turnip V${{ inputs.version }}  
-          Built from: https://gitlab.freedesktop.org/mesa/mesa
-          
-          >[!WARNING]
-          > GPUs other than A830/A840 may work unstable!
-
-          This is a build of current upstream Mesa with my GPU enablement hacks applied
-          
-
-        tag_name: mesa_v${{ inputs.version }}
-        name: Mesa Turnip v${{ inputs.version }}
-        files: |
-           /tmp/mesa-turnip-main-V${{ inputs.version }}.zip
+        name: mesa-turnip-main-V${{ inputs.version }}
+        path: /tmp/mesa-turnip-main-V${{ inputs.version }}.zip
+        retention-days: 7
 

@@ -77,6 +77,18 @@ build_lib_for_android(){
 			exit 1
 		fi
     	git apply $2
+
+	for extra_patch in "$scriptdir/patches/"*.patch; do
+		patch_name="$(basename "$extra_patch")"
+		# skip fixup patches - they are applied to the main patch above, not to Mesa
+		[[ "$patch_name" == *_fixup.patch ]] && continue
+		echo "Applying extra patch: $patch_name"
+		if ! git apply --check "$extra_patch"; then
+			echo "Failed to apply $patch_name!"
+			exit 1
+		fi
+		git apply "$extra_patch"
+	done
 	#git checkout origin/$1
 	#Workaround for using Clang as c compiler instead of GCC
 	mkdir -p "$workdir/bin"
