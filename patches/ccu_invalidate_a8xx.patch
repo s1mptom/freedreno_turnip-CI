@@ -30,13 +30,14 @@ index af1c52c3a5c..2cc5b9b9c41 100644
  
     trace_end_gmem_clear(&cmd->rp_trace, cs);
  }
-@@ -5170,7 +5171,7 @@ tu7_generic_clear_attachment(struct tu_cmd_buffer *cmd,
+@@ -5170,7 +5171,8 @@ tu7_generic_clear_attachment(struct tu_cmd_buffer *cmd,
     }
- 
+
     tu_flush_for_access(&cmd->state.renderpass_cache,
 -                       TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE);
-+                       TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE, CHIP);
- 
++                       TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE,
++                       (enum chip)cmd->device->physical_device->info->chip);
+
     trace_end_generic_clear(&cmd->rp_trace, cs);
  }
 @@ -5366,7 +5367,7 @@ tu_emit_blit(struct tu_cmd_buffer *cmd,
