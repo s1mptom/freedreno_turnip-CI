@@ -1,32 +1,11 @@
-From: Pavel Turbin <1877789+s1mptom@users.noreply.github.com>
-Date: Mon, 19 May 2026
-Subject: [PATCH] freedreno/tu: explicitly invalidate CCU after clean on A8XX
-
-On A6XX/A7XX the hardware implicitly invalidated the CCU after a clean,
-so subsequent shader reads always fetched fresh data from memory. A8XX
-removed this implicit behavior, causing stale CCU data to be read after
-render pass transitions - visible as colored flashes and lighting
-artifacts in applications (e.g. BOTW in Switch emulators).
-
-Fix by explicitly adding CCU_INVALIDATE after any CCU_CLEAN on A8XX.
-This mirrors what TU_DEBUG=flushall achieves but is targeted: the
-invalidation only fires at existing flush/barrier points, not on every
-draw call, so performance impact is negligible.
-
----
- src/freedreno/vulkan/tu_cmd_buffer.cc | 10 ++++++++++
- 1 file changed, 10 insertions(+)
-
 diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
-index fa24b632ba7..b1c2e9f3d01 100644
+index 639d16be9bc..c5b1704c3fe 100644
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -361,6 +361,16 @@ tu6_emit_flushes(struct tu_cmd_buffer *cmd_buffer,
-    if (TU_DEBUG(SYNCDRAW))
-       flushes |= TU_CMD_FLAG_WAIT_MEM_WRITES |
+@@ -363,6 +363,17 @@ tu6_emit_flushes(struct tu_cmd_buffer *cmd_buffer,
                   TU_CMD_FLAG_WAIT_FOR_IDLE |
                   TU_CMD_FLAG_WAIT_FOR_ME;
-
+ 
 +   /* On A8XX, CCU no longer implicitly invalidates after a clean unlike
 +    * A6XX/A7XX. Explicitly emit CCU_INVALIDATE whenever CCU_CLEAN is
 +    * requested so subsequent shader reads see the updated memory contents.
@@ -39,3 +18,5 @@ index fa24b632ba7..b1c2e9f3d01 100644
 +   }
 +
     /* Experiments show that invalidating CCU while it still has data in it
+     * doesn't work, so make sure to always flush before invalidating in case
+     * any data remains that hasn't yet been made available through a barrier.
