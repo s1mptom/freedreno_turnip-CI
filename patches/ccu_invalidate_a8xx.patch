@@ -1,22 +1,178 @@
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index af1c52c3a5c..2cc5b9b9c41 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -2274,7 +2274,7 @@ handle_buffer_unaligned_store(struct tu_cmd_buffer *cmd,
+ 
+    if ((dst_va & 63) || (size & 63)) {
+       tu_flush_for_access(&cmd->state.cache, TU_ACCESS_NONE,
+-                          TU_ACCESS_CCU_COLOR_INCOHERENT_WRITE);
++                          TU_ACCESS_CCU_COLOR_INCOHERENT_WRITE, CHIP);
+       /* Wait for invalidations to land. */
+       cmd->state.cache.flush_bits |= TU_CMD_FLAG_WAIT_FOR_IDLE;
+       tu_emit_cache_flush<CHIP>(cmd);
+@@ -2290,7 +2290,7 @@ after_buffer_unaligned_buffer_store(struct tu_cmd_buffer *cmd,
+    if (unaligned_store) {
+       tu_flush_for_access(&cmd->state.cache,
+                           TU_ACCESS_CCU_COLOR_INCOHERENT_WRITE,
+-                          TU_ACCESS_NONE);
++                          TU_ACCESS_NONE, CHIP);
+    }
+ }
+ 
+@@ -4675,7 +4675,8 @@ tu_emit_clear_gmem_attachment(struct tu_cmd_buffer *cmd,
+       }
+    }
+ 
+-   tu_flush_for_access(&cmd->state.renderpass_cache, TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE);
++   tu_flush_for_access(&cmd->state.renderpass_cache, TU_ACCESS_BLIT_WRITE_GMEM,
++                       TU_ACCESS_NONE, CHIP);
+ 
+    trace_end_gmem_clear(&cmd->rp_trace, cs);
+ }
+@@ -5170,7 +5171,7 @@ tu7_generic_clear_attachment(struct tu_cmd_buffer *cmd,
+    }
+ 
+    tu_flush_for_access(&cmd->state.renderpass_cache,
+-                       TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE);
++                       TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE, CHIP);
+ 
+    trace_end_generic_clear(&cmd->rp_trace, cs);
+ }
+@@ -5366,7 +5367,7 @@ tu_emit_blit(struct tu_cmd_buffer *cmd,
+    }
+ 
+    tu_flush_for_access(&cmd->state.cache, TU_ACCESS_BLIT_WRITE_GMEM,
+-                       TU_ACCESS_NONE);
++                       TU_ACCESS_NONE, CHIP);
+ }
+ 
+ static bool
 diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
-index 639d16be9bc..c5b1704c3fe 100644
+index 639d16be9bc..92ba753097e 100644
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -363,6 +363,17 @@ tu6_emit_flushes(struct tu_cmd_buffer *cmd_buffer,
-                  TU_CMD_FLAG_WAIT_FOR_IDLE |
-                  TU_CMD_FLAG_WAIT_FOR_ME;
+@@ -728,6 +728,22 @@ tu_emit_cache_flush_ccu(struct tu_cmd_buffer *cmd_buffer,
+          TU_CMD_FLAG_CCU_INVALIDATE_COLOR |
+          TU_CMD_FLAG_CCU_INVALIDATE_DEPTH |
+          (CHIP == A6XX ? TU_CMD_FLAG_WAIT_FOR_IDLE : 0));
++   } else if (CHIP >= A8XX) {
++      /* On A8XX even when the CCU state does not change, the CCU may
++       * still hold stale data from previous render passes because the
++       * hardware does not implicitly invalidate after a clean. Force a
++       * clean+invalidate at every CCU sync point.
++       */
++      cmd_buffer->state.cache.flush_bits |=
++         TU_CMD_FLAG_CCU_CLEAN_COLOR |
++         TU_CMD_FLAG_CCU_CLEAN_DEPTH |
++         TU_CMD_FLAG_CCU_INVALIDATE_COLOR |
++         TU_CMD_FLAG_CCU_INVALIDATE_DEPTH;
++      cmd_buffer->state.cache.pending_flush_bits &= ~(
++         TU_CMD_FLAG_CCU_CLEAN_COLOR |
++         TU_CMD_FLAG_CCU_CLEAN_DEPTH |
++         TU_CMD_FLAG_CCU_INVALIDATE_COLOR |
++         TU_CMD_FLAG_CCU_INVALIDATE_DEPTH);
+    }
  
-+   /* On A8XX, CCU no longer implicitly invalidates after a clean unlike
-+    * A6XX/A7XX. Explicitly emit CCU_INVALIDATE whenever CCU_CLEAN is
-+    * requested so subsequent shader reads see the updated memory contents.
+    tu_emit_cache_flush<CHIP>(cmd_buffer);
+@@ -5612,7 +5628,8 @@ tu_CmdBindPipeline(VkCommandBuffer commandBuffer,
+ void
+ tu_flush_for_access(struct tu_cache_state *cache,
+                     enum tu_cmd_access_mask src_mask,
+-                    enum tu_cmd_access_mask dst_mask)
++                    enum tu_cmd_access_mask dst_mask,
++                    enum chip chip)
+ {
+    BITMASK_ENUM(tu_cmd_flush_bits) flush_bits = 0;
+ 
+@@ -5723,6 +5740,18 @@ tu_flush_for_access(struct tu_cache_state *cache,
+ 
+ #undef DST_INCOHERENT_FLUSH
+ 
++   /* On A8XX, CCU no longer implicitly invalidates after a clean (unlike
++    * A6XX/A7XX). Force CCU_INVALIDATE alongside CCU_CLEAN at SRC barrier
++    * points so the next access (including UCHE texture reads) sees fresh
++    * data instead of stale CCU contents.
 +    */
-+   if (CHIP >= A8XX) {
-+      if (flushes & TU_CMD_FLAG_CCU_CLEAN_COLOR)
-+         flushes |= TU_CMD_FLAG_CCU_INVALIDATE_COLOR;
-+      if (flushes & TU_CMD_FLAG_CCU_CLEAN_DEPTH)
-+         flushes |= TU_CMD_FLAG_CCU_INVALIDATE_DEPTH;
++   if (chip >= A8XX) {
++      if (flush_bits & TU_CMD_FLAG_CCU_CLEAN_COLOR)
++         flush_bits |= TU_CMD_FLAG_CCU_INVALIDATE_COLOR;
++      if (flush_bits & TU_CMD_FLAG_CCU_CLEAN_DEPTH)
++         flush_bits |= TU_CMD_FLAG_CCU_INVALIDATE_DEPTH;
 +   }
 +
-    /* Experiments show that invalidating CCU while it still has data in it
-     * doesn't work, so make sure to always flush before invalidating in case
-     * any data remains that hasn't yet been made available through a barrier.
+    cache->flush_bits |= flush_bits;
+    cache->pending_flush_bits &= ~flush_bits;
+ }
+@@ -6538,7 +6567,8 @@ tu_subpass_barrier(struct tu_cmd_buffer *cmd_buffer,
+    if (barrier->incoherent_ccu_depth)
+       src_flags |= TU_ACCESS_CCU_DEPTH_INCOHERENT_WRITE;
+ 
+-   tu_flush_for_access(cache, src_flags, dst_flags);
++   tu_flush_for_access(cache, src_flags, dst_flags,
++                       (enum chip)cmd_buffer->device->physical_device->info->chip);
+ 
+    enum tu_stage src_stage = vk2tu_src_stage(cmd_buffer->device, src_stage_vk);
+    enum tu_stage dst_stage = vk2tu_dst_stage(cmd_buffer->device, dst_stage_vk);
+@@ -7254,7 +7284,8 @@ tu_CmdSetRenderingAttachmentLocationsKHR(
+    if (cmd->device->physical_device->info->chip == 6) {
+       struct tu_cache_state *cache = &cmd->state.renderpass_cache;
+       tu_flush_for_access(cache, TU_ACCESS_CCU_COLOR_INCOHERENT_WRITE,
+-                          TU_ACCESS_CCU_COLOR_INCOHERENT_WRITE);
++                          TU_ACCESS_CCU_COLOR_INCOHERENT_WRITE,
++                          (enum chip)cmd->device->physical_device->info->chip);
+       cache->flush_bits |= TU_CMD_FLAG_WAIT_FOR_IDLE;
+    }
+ }
+@@ -9877,7 +9908,8 @@ tu_barrier(struct tu_cmd_buffer *cmd,
+       cache->pending_flush_bits &= ~TU_CMD_FLAG_CACHE_CLEAN;
+    }
+ 
+-   tu_flush_for_access(cache, src_flags, dst_flags);
++   tu_flush_for_access(cache, src_flags, dst_flags,
++                       (enum chip)cmd->device->physical_device->info->chip);
+ 
+    if (!no_sync) {
+       enum tu_stage src_stage = vk2tu_src_stage(cmd->device, srcStage);
+@@ -10078,7 +10110,8 @@ tu_CmdWriteBufferMarker2AMD(VkCommandBuffer commandBuffer,
+     * Flush CCU in order to make the results of previous transfer
+     * operation visible to CP.
+     */
+-   tu_flush_for_access(cache, TU_ACCESS_NONE, TU_ACCESS_SYSMEM_WRITE);
++   tu_flush_for_access(cache, TU_ACCESS_NONE, TU_ACCESS_SYSMEM_WRITE,
++                       (enum chip)cmd->device->physical_device->info->chip);
+ 
+    /* Flags that only require a top-of-pipe event. DrawIndirect parameters are
+     * read by the CP, so the draw indirect stage counts as top-of-pipe too.
+@@ -10126,7 +10159,8 @@ tu_CmdWriteBufferMarker2AMD(VkCommandBuffer commandBuffer,
+    }
+ 
+    /* Make sure the result of this write is visible to others. */
+-   tu_flush_for_access(cache, TU_ACCESS_CP_WRITE, TU_ACCESS_NONE);
++   tu_flush_for_access(cache, TU_ACCESS_CP_WRITE, TU_ACCESS_NONE,
++                       (enum chip)cmd->device->physical_device->info->chip);
+ }
+ TU_GENX(tu_CmdWriteBufferMarker2AMD);
+ 
+@@ -10152,5 +10186,6 @@ tu_flush_buffer_write_cp(VkCommandBuffer commandBuffer)
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+ 
+    struct tu_cache_state *cache = &cmd->state.cache;
+-   tu_flush_for_access(cache, TU_ACCESS_CP_WRITE, (enum tu_cmd_access_mask)0);
++   tu_flush_for_access(cache, TU_ACCESS_CP_WRITE, (enum tu_cmd_access_mask)0,
++                       (enum chip)cmd->device->physical_device->info->chip);
+ }
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
+index e16092edefb..4d062a25854 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -844,7 +844,8 @@ tu_emit_event_write(struct tu_cmd_buffer *cmd,
+ void
+ tu_flush_for_access(struct tu_cache_state *cache,
+                     enum tu_cmd_access_mask src_mask,
+-                    enum tu_cmd_access_mask dst_mask);
++                    enum tu_cmd_access_mask dst_mask,
++                    enum chip chip);
+ 
+ static inline struct tu_descriptor_state *
+ tu_get_descriptors_state(struct tu_cmd_buffer *cmd_buffer,
